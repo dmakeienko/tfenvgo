@@ -15,6 +15,21 @@
 
 * support for opentofu
 
+## [2.0.4](https://github.com/dmakeienko/tfenvgo/compare/v2.0.3...v2.0.4) (2026-12-01)
+
+
+### Bug Fixes
+
+* **uninstall:** report error when version is not installed ([28ace96](https://github.com/dmakeienko/tfenvgo/commit/28ace9695fb2012e3b07b980b2ceef0ebd541803))
+
+
+### Dependencies
+
+* **deps:** bump actions/setup-go ([f084fc1](https://github.com/dmakeienko/tfenvgo/commit/f084fc11b95c358d4c4ba641a184d4292b6da71b))
+* **deps:** bump actions/setup-go from 7.0.0 to 7.1.0 in the github-actions group ([9aeb9a0](https://github.com/dmakeienko/tfenvgo/commit/9aeb9a0043fba52a9bfec3e58a9d0d3f7d36ffdf))
+* **deps:** bump golang.org/x/net ([f686675](https://github.com/dmakeienko/tfenvgo/commit/f686675689e470b794edb49eb017e21afcdbeb9f))
+* **deps:** bump golang.org/x/net from 0.61.0 to 0.63.0 in the go-dependencies group ([877fc29](https://github.com/dmakeienko/tfenvgo/commit/877fc29ba2142a972c5a01061356872fe08321e4))
+
 ## [2.0.3](https://github.com/dmakeienko/tfenvgo/compare/v2.0.2...v2.0.3) (2026-11-18)
 
 
