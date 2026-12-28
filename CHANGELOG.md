@@ -15,6 +15,22 @@
 
 * support for opentofu
 
+## [2.0.5](https://github.com/dmakeienko/tfenvgo/compare/v2.0.4...v2.0.5) (2026-12-28)
+
+
+### Chores
+
+* Update Go version from 1.27.4 to 1.27.5 ([10ce22a](https://github.com/dmakeienko/tfenvgo/commit/10ce22a2c595476898d75cd67b8dad0fc88af7d5))
+* Update Go version from 1.27.4 to 1.27.5 ([7ca8c5d](https://github.com/dmakeienko/tfenvgo/commit/7ca8c5d6539355d1c0539c392de5c7b05af0e368))
+
+
+### Dependencies
+
+* **deps:** bump golang.org/x/net ([f80b65e](https://github.com/dmakeienko/tfenvgo/commit/f80b65ee976b0eebeb0100a310432a482c7f1041))
+* **deps:** bump golang.org/x/net from 0.63.0 to 0.64.0 in the go-dependencies group ([dee5386](https://github.com/dmakeienko/tfenvgo/commit/dee53865ca964689c244f65a6ad02cb650608385))
+* **deps:** bump the github-actions group across 1 directory with 2 updates ([2da7403](https://github.com/dmakeienko/tfenvgo/commit/2da7403d826e460fbac538c3c0a4af9933f8d453))
+* **deps:** bump the github-actions group across 1 directory with 2 updates ([0ef3735](https://github.com/dmakeienko/tfenvgo/commit/0ef37358577efd0cddc86b7aa2e00a35943b668c))
+
 ## [2.0.4](https://github.com/dmakeienko/tfenvgo/compare/v2.0.3...v2.0.4) (2026-12-01)
 
 
