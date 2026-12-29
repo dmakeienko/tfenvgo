@@ -25,8 +25,10 @@ import (
 	"archive/zip"
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"net/http"
 	"os"
@@ -268,17 +270,20 @@ func downloadBinary(flv, version string) error {
 	return nil
 }
 
-func installBinary(flv, version string) {
+func installBinary(flv, version string) error {
 	_, err := os.Stat(installedBinaryPath(flv, version))
-	if os.IsNotExist(err) {
-		if err := downloadBinary(flv, version); err != nil {
-			LogError("error downloading: %v", err)
-			return
-		}
-		LogInfo("%s v%s has been installed", flv, version)
-	} else {
+	if err == nil {
 		LogWarn("%s v%s is already installed.", flv, version)
+		return nil
 	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("failed to check %s v%s: %w", flv, version, err)
+	}
+	if err := downloadBinary(flv, version); err != nil {
+		return fmt.Errorf("failed to install %s v%s: %w", flv, version, err)
+	}
+	LogInfo("%s v%s has been installed", flv, version)
+	return nil
 }
 
 // installCmd represents the install command
@@ -286,7 +291,7 @@ var installCmd = &cobra.Command{
 	Use:   "install",
 	Short: "Install a specific version of Terraform or OpenTofu",
 	Args:  cobra.MaximumNArgs(2),
-	Run: func(cmd *cobra.Command, args []string) {
+	RunE: func(cmd *cobra.Command, args []string) error {
 		flv := resolveFlavor(flavorFlag)
 
 		var version string
@@ -301,7 +306,11 @@ var installCmd = &cobra.Command{
 			version = args[0]
 		} else if len(args) == 2 && args[0] == latestArg {
 			version = args[0]
-			versionRegex = regexp.MustCompile(args[1])
+			re, err := regexp.Compile(args[1])
+			if err != nil {
+				return fmt.Errorf("invalid regex: %w", err)
+			}
+			versionRegex = re
 		}
 
 		allowedVersions := map[string]bool{
@@ -310,45 +319,40 @@ var installCmd = &cobra.Command{
 			minRequiredArg:   true,
 		}
 
-		if validateArg(version, allowedVersions) != nil {
-			return
+		if err := validateArg(version, allowedVersions); err != nil {
+			return err
 		}
 
 		switch {
 		case (version == latestArg && versionRegex == nil):
 			versions, err := getRemoteVersions(flv, PreReleaseVersionsIncluded)
 			if err != nil {
-				LogError("failed to get latest version: %v", err)
-				return
+				return fmt.Errorf("failed to get latest version: %w", err)
 			}
 			if len(versions) == 0 {
-				LogError("no remote versions found")
-				return
+				return errors.New("no remote versions found")
 			}
 			version = versions[0]
 		case (version == minRequiredArg):
 			minRequiredVersion, err := getMinRequired(flv, "remote")
 			if err != nil {
-				LogError("Failed to get minimum required version: %v", err)
-				return
+				return fmt.Errorf("failed to get minimum required version: %w", err)
 			}
 			version = minRequiredVersion
 		case (version == latestAllowedArg):
 			latestAllowedVersion, err := getLatestAllowed(flv, "remote", "")
 			if err != nil {
-				LogError("Failed to get latest allowed version: %v", err)
-				return
+				return fmt.Errorf("failed to get latest allowed version: %w", err)
 			}
 			version = latestAllowedVersion
 		case (version == latestArg && versionRegex != nil):
 			latestRegexVersion, err := getLatestAllowed(flv, "remote", versionRegex.String())
 			if err != nil {
-				LogError("Failed to get latest allowed version: %v", err)
-				return
+				return fmt.Errorf("failed to get latest allowed version: %w", err)
 			}
 			version = latestRegexVersion
 		}
-		installBinary(flv, version)
+		return installBinary(flv, version)
 	},
 }
 

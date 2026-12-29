@@ -91,7 +91,10 @@ func getTerraformVersionConstraint() (string, error) {
 }
 
 func getMinRequired(flv, target string) (string, error) {
-	terraformVersionContraint, _ := getTerraformVersionConstraint()
+	terraformVersionContraint, err := getTerraformVersionConstraint()
+	if err != nil {
+		return "", err
+	}
 	LogInfo("Found version constraint: %s", terraformVersionContraint)
 	constraints, err := semver.NewConstraint(terraformVersionContraint)
 	if err != nil {
@@ -101,9 +104,12 @@ func getMinRequired(flv, target string) (string, error) {
 	var versions []string
 	switch target {
 	case "local":
-		versions, _ = getLocalVersions(flv, false)
+		versions, err = getLocalVersions(flv, false)
 	case "remote":
-		versions, _ = getRemoteVersions(flv, false)
+		versions, err = getRemoteVersions(flv, false)
+	}
+	if err != nil {
+		return "", fmt.Errorf("failed to list %s versions: %w", flv, err)
 	}
 
 	if len(versions) == 0 {
@@ -133,7 +139,11 @@ func getMinRequired(flv, target string) (string, error) {
 func getLatestAllowed(flv, target, constraint string) (string, error) {
 	var terraformVersionContraint string
 	if constraint == "" {
-		terraformVersionContraint, _ = getTerraformVersionConstraint()
+		found, err := getTerraformVersionConstraint()
+		if err != nil {
+			return "", err
+		}
+		terraformVersionContraint = found
 	} else {
 		terraformVersionContraint = constraint
 	}
@@ -146,9 +156,12 @@ func getLatestAllowed(flv, target, constraint string) (string, error) {
 	var versions []string
 	switch target {
 	case "local":
-		versions, _ = getLocalVersions(flv, false)
+		versions, err = getLocalVersions(flv, false)
 	case "remote":
-		versions, _ = getRemoteVersions(flv, false)
+		versions, err = getRemoteVersions(flv, false)
+	}
+	if err != nil {
+		return "", fmt.Errorf("failed to list %s versions: %w", flv, err)
 	}
 
 	if len(versions) == 0 {
@@ -186,8 +199,8 @@ func validateArg(arg string, allowedVersions map[string]bool) error {
 		for k := range allowedVersions {
 			validArgs = append(validArgs, k)
 		}
-		LogError("Invalid version provided. Allowed values are: %s or a valid semver version", strings.Join(validArgs, ", "))
-		return err
+		sort.Strings(validArgs)
+		return fmt.Errorf("invalid version %q: allowed values are %s or a valid semver version: %w", arg, strings.Join(validArgs, ", "), err)
 	}
 	return nil
 }

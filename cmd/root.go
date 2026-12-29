@@ -37,11 +37,9 @@ var rootCmd = &cobra.Command{
 	Short:   "tfenvgo is a simple Terraform version manager written in Go",
 	// Runs before every subcommand, so none of them sees an unsupported flavor.
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-		if err := validateFlavor(resolveFlavor(flavorFlag)); err != nil {
-			cmd.SilenceUsage = true
-			return err
-		}
-		return nil
+		// Arguments have parsed by now, so later errors are not usage mistakes.
+		cmd.SilenceUsage = true
+		return validateFlavor(resolveFlavor(flavorFlag))
 	},
 }
 

@@ -52,13 +52,8 @@ func writeCurrentVersionToFile(flv string) error {
 var pinCmd = &cobra.Command{
 	Use:   "pin",
 	Short: "Write the current active version to .terraform-version file",
-	Run: func(cmd *cobra.Command, args []string) {
-		flv := resolveFlavor(flavorFlag)
-		err := writeCurrentVersionToFile(flv)
-		if err != nil {
-			fmt.Println(Red + "Failed to write current " + flv + " version to file: " + err.Error() + Reset)
-			return
-		}
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return writeCurrentVersionToFile(resolveFlavor(flavorFlag))
 	},
 }
 

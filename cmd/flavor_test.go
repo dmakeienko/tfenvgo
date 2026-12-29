@@ -18,9 +18,9 @@ func TestFlavorValidation(t *testing.T) {
 		{name: "terraform flag", flag: FlavorTerraform},
 		{name: "tofu flag", flag: FlavorTofu},
 		{name: "tofu env", env: FlavorTofu},
-		{name: "valid flag overrides invalid env", flag: FlavorTofu, env: "opentofu"},
-		{name: "unknown flag", flag: "opentofu", wantErr: true},
-		{name: "unknown env", env: "opentofu", wantErr: true},
+		{name: "valid flag overrides invalid env", flag: FlavorTofu, env: badFlavor},
+		{name: "unknown flag", flag: badFlavor, wantErr: true},
+		{name: "unknown env", env: badFlavor, wantErr: true},
 		{name: "traversal flag", flag: "../../victim", wantErr: true},
 		{name: "traversal env", env: "../../victim", wantErr: true},
 	}
@@ -45,7 +45,14 @@ func TestFlavorValidation(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			args := []string{"uninstall", "1.2.3"}
+			// Give the valid flavors something to uninstall.
+			for _, flv := range []string{FlavorTerraform, FlavorTofu} {
+				if err := os.MkdirAll(filepath.Join(versionsDir(flv), "1.2.3"), 0o750); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			args := []string{uninstallCommand, "1.2.3"}
 			if tt.flag != "" {
 				args = append(args, "--flavor", tt.flag)
 			}

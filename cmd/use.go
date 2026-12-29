@@ -22,6 +22,9 @@ THE SOFTWARE.
 package cmd
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -29,62 +32,59 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func useVersion(flv, version string) {
-	err := initConfig()
-	if err != nil {
-		LogError("Failed to create config: %v", err)
-		return
+// useVersion makes version the active one, installing it first if needed. The
+// current symlink is only replaced once the new binary is known to be in place.
+func useVersion(flv, version string) error {
+	if err := initConfig(); err != nil {
+		return err
 	}
 
 	binPath := installedBinaryPath(flv, version)
-	if _, err := os.Stat(binPath); err != nil {
-		if os.IsNotExist(err) {
-			LogWarn("%s v%s is not installed", flv, version)
-			LogInfo("Trying to install %s v%s", flv, version)
-			installBinary(flv, version)
-		} else {
-			LogError("Error checking %s path: %v", flv, err)
-			return
+	if _, err := os.Stat(binPath); errors.Is(err, fs.ErrNotExist) {
+		LogWarn("%s v%s is not installed", flv, version)
+		LogInfo("Trying to install %s v%s", flv, version)
+		if err := installBinary(flv, version); err != nil {
+			return err
 		}
+	} else if err != nil {
+		return fmt.Errorf("failed to check %s path: %w", flv, err)
+	}
+
+	// Set executable permissions before linking. This also fails if the
+	// install did not produce a binary.
+	// Intentionally allow executable bit for the binary. Permissions are set to 0755.
+	if err := os.Chmod(binPath, 0o755); err != nil {
+		return fmt.Errorf("failed to update permissions: %w", err)
 	}
 
 	symlinkPath := currentSymlinkPath(flv)
 
 	// Ensure bin directory exists
 	if err := os.MkdirAll(filepath.Dir(symlinkPath), 0o750); err != nil {
-		LogError("Failed to create bin directory: %v", err)
-		return
+		return fmt.Errorf("failed to create bin directory: %w", err)
 	}
 
 	// Remove existing symlink if it exists
 	if _, err := os.Lstat(symlinkPath); err == nil {
 		if err := os.Remove(symlinkPath); err != nil {
-			LogError("Failed to remove existing symlink: %v", err)
-			return
+			return fmt.Errorf("failed to remove existing symlink: %w", err)
 		}
 	}
 
 	// Create new symlink
 	if err := os.Symlink(binPath, symlinkPath); err != nil {
-		LogError("Failed to create symlink: %v", err)
-		return
-	}
-
-	// Set executable permissions on the symlink target
-	// Intentionally allow executable bit for the binary. Permissions are set to 0755.
-	if err := os.Chmod(binPath, 0o755); err != nil {
-		LogError("Failed to update permissions: %v", err)
-		return
+		return fmt.Errorf("failed to create symlink: %w", err)
 	}
 
 	LogInfo("Changed current %s version to v%s", flv, version)
+	return nil
 }
 
 var useCmd = &cobra.Command{
 	Use:   "use",
 	Short: "Change the current Terraform or OpenTofu version",
 	Args:  cobra.MaximumNArgs(2),
-	Run: func(cmd *cobra.Command, args []string) {
+	RunE: func(cmd *cobra.Command, args []string) error {
 		flv := resolveFlavor(flavorFlag)
 
 		var version string
@@ -99,7 +99,11 @@ var useCmd = &cobra.Command{
 			version = args[0]
 		} else if len(args) == 2 && args[0] == latestArg {
 			version = args[0]
-			versionRegex = regexp.MustCompile(args[1])
+			re, err := regexp.Compile(args[1])
+			if err != nil {
+				return fmt.Errorf("invalid regex: %w", err)
+			}
+			versionRegex = re
 		}
 
 		allowedVersions := map[string]bool{
@@ -108,45 +112,40 @@ var useCmd = &cobra.Command{
 			minRequiredArg:   true,
 		}
 
-		if validateArg(version, allowedVersions) != nil {
-			return
+		if err := validateArg(version, allowedVersions); err != nil {
+			return err
 		}
 
 		switch {
 		case (version == latestArg && versionRegex == nil):
 			versions, err := getRemoteVersions(flv, PreReleaseVersionsIncluded)
 			if err != nil {
-				LogError("failed to use check installed version: %v", err)
-				return
+				return fmt.Errorf("failed to get latest version: %w", err)
 			}
 			if len(versions) == 0 {
-				LogError("no remote versions available")
-				return
+				return errors.New("no remote versions available")
 			}
 			version = versions[0]
 		case (version == minRequiredArg):
 			minRequiredVersion, err := getMinRequired(flv, "remote")
 			if err != nil {
-				LogError("Failed to use minimum required version: %v", err)
-				return
+				return fmt.Errorf("failed to use minimum required version: %w", err)
 			}
 			version = minRequiredVersion
 		case (version == latestAllowedArg):
 			latestAllowedVersion, err := getLatestAllowed(flv, "remote", "")
 			if err != nil {
-				LogError("Failed to use latest allowed version: %v", err)
-				return
+				return fmt.Errorf("failed to use latest allowed version: %w", err)
 			}
 			version = latestAllowedVersion
 		case (version == latestArg && versionRegex != nil):
 			latestRegexVersion, err := getLatestAllowed(flv, "remote", versionRegex.String())
 			if err != nil {
-				LogError("Failed to get latest regex version: %v", err)
-				return
+				return fmt.Errorf("failed to get latest regex version: %w", err)
 			}
 			version = latestRegexVersion
 		}
-		useVersion(flv, version)
+		return useVersion(flv, version)
 	},
 }
 

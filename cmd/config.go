@@ -14,8 +14,12 @@ const (
 	FlavorTerraform = "terraform"
 	FlavorTofu      = "tofu"
 
+	tofuReleasesAPI = "https://api.github.com/repos/opentofu/opentofu/releases"
+)
+
+// Download locations. They are variables so tests can use a local server.
+var (
 	terraformReleasesURL = "https://releases.hashicorp.com/terraform"
-	tofuReleasesAPI      = "https://api.github.com/repos/opentofu/opentofu/releases"
 	tofuDownloadBase     = "https://github.com/opentofu/opentofu/releases/download"
 )
 
