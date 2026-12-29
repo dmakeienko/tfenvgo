@@ -71,6 +71,15 @@ func resolveFlavor(flag string) string {
 	return FlavorTerraform
 }
 
+// validateFlavor rejects anything but a supported flavor. The flavor is used to
+// build filesystem paths, so unchecked input could reach outside rootURL.
+func validateFlavor(flv string) error {
+	if flv != FlavorTerraform && flv != FlavorTofu {
+		return fmt.Errorf("invalid flavor %q: allowed values are %s, %s", flv, FlavorTerraform, FlavorTofu)
+	}
+	return nil
+}
+
 // initPaths initializes global path variables and runs the one-time migration
 // of old-style ~/.tfenvgo/versions/<semver>/ layouts to the new
 // ~/.tfenvgo/versions/terraform/<semver>/ layout.

@@ -35,6 +35,14 @@ var rootCmd = &cobra.Command{
 	Use:     "tfenvgo",
 	Version: Version,
 	Short:   "tfenvgo is a simple Terraform version manager written in Go",
+	// Runs before every subcommand, so none of them sees an unsupported flavor.
+	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+		if err := validateFlavor(resolveFlavor(flavorFlag)); err != nil {
+			cmd.SilenceUsage = true
+			return err
+		}
+		return nil
+	},
 }
 
 // Execute adds all child commands to the root command and sets flags appropriately.
