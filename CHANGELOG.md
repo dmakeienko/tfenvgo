@@ -15,6 +15,25 @@
 
 * support for opentofu
 
+## [2.1.0](https://github.com/dmakeienko/tfenvgo/compare/v2.0.5...v2.1.0) (2026-12-29)
+
+
+### Features
+
+* verify downloads against signed checksums ([#52](https://github.com/dmakeienko/tfenvgo/issues/52)) ([8c4b936](https://github.com/dmakeienko/tfenvgo/commit/8c4b936907f031ea0ca18aa9f0cb09578b710a87))
+
+
+### Bug Fixes
+
+* parse ~&gt; and .terraform-version the way they are documented ([d3ee52a](https://github.com/dmakeienko/tfenvgo/commit/d3ee52ae4aaa7a9d2c421e06963a0c99dee54591))
+* reject unsupported --flavor and TFENVGO_FLAVOR values ([ced7a34](https://github.com/dmakeienko/tfenvgo/commit/ced7a34e99b1db41982f0f9ba375dde405183719))
+* return errors from commands and keep the current version on failure ([323b322](https://github.com/dmakeienko/tfenvgo/commit/323b32263fc01012966af9be67696fbcf111a695))
+
+
+### CI/CD
+
+* run tests on pushes and pull requests ([937e982](https://github.com/dmakeienko/tfenvgo/commit/937e9829745f92925895ac3e371235aa934f6376))
+
 ## [2.0.5](https://github.com/dmakeienko/tfenvgo/compare/v2.0.4...v2.0.5) (2026-12-28)
 
 
