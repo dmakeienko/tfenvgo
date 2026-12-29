@@ -167,12 +167,14 @@ Install a specific version of Terraform. If no parameter is passed, the version 
 **Available flags:**
 
 * `--include-prerelease` - Include prerelease versions when specifying `latest`, e.g., *1.12.0-alpha20250213*, *0.12.0-rc1*, etc.
+* `--skip-verify` - Install without [verifying the download](#download-verification).
 
 **Environment variables:**
 
 * `TFENVGO_ARCH` - Specify to install the binary for a different architecture than your own.
 * `TFENVGO_OS_TYPE` - Specify to install the binary for a different OS type than your own.
 * `TFENVGO_DOWNLOAD_TIMEOUT` - Timeout for downloading the binary. Defaults to `300` seconds.
+* `TFENVGO_SKIP_VERIFY` - Set to `true` to install without [verifying the download](#download-verification).
 
 ### tfenvgo use [version]
 
@@ -188,6 +190,31 @@ Switch to a specific version to use. If no parameter is passed, the version to u
 
 > NOTE: because some symbols interpreted by shell as commands, use quotes (" or ') to specify regex.
 > NOTE: `latest "regex"` is a [Go regular expression](https://pkg.go.dev/regexp/syntax) matched against version numbers, for example `'^1\.5\.'`. It only considers stable versions unless `--include-prerelease` is set.
+
+**Available flags:**
+
+* `--include-prerelease` - Include prerelease versions when specifying `latest`.
+* `--skip-verify` - If the version has to be installed first, do it without [verifying the download](#download-verification).
+
+## Download verification
+
+Before unpacking a download, `tfenvgo` checks that:
+
+1. the release's `SHA256SUMS` file is signed by the publisher, using the PGP public key built into `tfenvgo`;
+2. the archive has the SHA256 listed in that file.
+
+If either check fails, nothing is installed and the active version does not change. The keys are:
+
+| Flavor | Key fingerprint |
+|--------|-----------------|
+| Terraform ([public key](https://www.hashicorp.com/.well-known/pgp-key.txt)) | `C874 011F 0AB4 0511 0D02 1055 3436 5D94 72D7 468F` |
+| OpenTofu ([public key](https://get.opentofu.org/opentofu.asc)) | `E3E6 E43D 84CB 852E ADB0 051D 0C0A F313 E5FD 9F80` |
+
+Some OpenTofu pre-releases, such as `1.6.0-rc1`, have no PGP signature, so they can only be installed without verification.
+
+To turn verification off, pass `--skip-verify` to `install` or `use`, or set `TFENVGO_SKIP_VERIFY=true`. The flag wins over the variable, so `--skip-verify=false` verifies even when the variable is set.
+
+> **NOTE:** Only new downloads are verified. Versions that are already installed are not checked again.
 
 ### tfenvgo uninstall [version]
 
@@ -236,6 +263,8 @@ Display the current Terraform version set by `tfenvgo`.
 * `TFENVGO_OS_TYPE` - Specifies the OS type. The default OS type is defined during compilation. Override to download the Terraform binary for another OS.
 * `TFENVGO_TERRAFORM_VERSION` - If not an empty string, this variable overrides the Terraform version provided by the `.terraform-version` file and commands `tfenvgo install`, `tfenvgo use`.
 * `TFENVGO_DOWNLOAD_TIMEOUT` - Timeout for downloading a binary, applied to both the HTTP client and the request context. Accepts a plain number of seconds (`600`) or a Go duration string (`10m`, `90s`). Defaults to `300` seconds. Raise it for large binaries or slow/unstable connections.
+
+* `TFENVGO_SKIP_VERIFY` - Set to `true` to skip [download verification](#download-verification). Accepts `true`, `false`, `1` or `0`.
 
 ## .terraform-version file
 

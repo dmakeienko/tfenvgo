@@ -33,7 +33,7 @@ import (
 
 // useVersion makes version the active one, installing it first if needed. The
 // current symlink is only replaced once the new binary is known to be in place.
-func useVersion(flv, version string) error {
+func useVersion(flv, version string, skipVerify bool) error {
 	if err := initConfig(); err != nil {
 		return err
 	}
@@ -42,7 +42,7 @@ func useVersion(flv, version string) error {
 	if _, err := os.Stat(binPath); errors.Is(err, fs.ErrNotExist) {
 		LogWarn("%s v%s is not installed", flv, version)
 		LogInfo("Trying to install %s v%s", flv, version)
-		if err := installBinary(flv, version); err != nil {
+		if err := installBinary(flv, version, skipVerify); err != nil {
 			return err
 		}
 	} else if err != nil {
@@ -86,6 +86,10 @@ var useCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		flv := resolveFlavor(flavorFlag)
 
+		skipVerify, err := skipVerification(cmd)
+		if err != nil {
+			return err
+		}
 		spec, err := requestedSpec(args)
 		if err != nil {
 			return err
@@ -94,11 +98,12 @@ var useCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return useVersion(flv, version)
+		return useVersion(flv, version, skipVerify)
 	},
 }
 
 func init() {
 	rootCmd.AddCommand(useCmd)
 	useCmd.Flags().BoolVarP(&PreReleaseVersionsIncluded, "include-prerelease", "", false, "Include pre-release versions")
+	addSkipVerifyFlag(useCmd)
 }

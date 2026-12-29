@@ -174,6 +174,7 @@ const terraformVersionEnvKey = "TFENVGO_TERRAFORM_VERSION"
 const versionEnvKey = "TFENVGO_VERSION"
 const flavorEnvKey = "TFENVGO_FLAVOR"
 const downloadTimeoutEnvKey = "TFENVGO_DOWNLOAD_TIMEOUT"
+const skipVerifyEnvKey = "TFENVGO_SKIP_VERIFY"
 
 // defaultDownloadTimeout is used when TFENVGO_DOWNLOAD_TIMEOUT is unset or invalid.
 const defaultDownloadTimeout = 300 * time.Second
