@@ -162,7 +162,7 @@ Install a specific version of Terraform. If no parameter is passed, the version 
 * `latest "regex"` - Syntax to install the latest version matching the regex.
 
 > NOTE: because some symbols interpreted by shell as commands, use quotes (" or ') to specify regex.
-> NOTE: `latest "regex"` does not work with prerelease versions
+> NOTE: `latest "regex"` is a [Go regular expression](https://pkg.go.dev/regexp/syntax) matched against version numbers, for example `'^1\.5\.'`. It only considers stable versions unless `--include-prerelease` is set.
 
 **Available flags:**
 
@@ -187,7 +187,7 @@ Switch to a specific version to use. If no parameter is passed, the version to u
 * `latest "regex"` - Syntax to install the latest version matching the regex.
 
 > NOTE: because some symbols interpreted by shell as commands, use quotes (" or ') to specify regex.
-> NOTE: `latest "regex"` does not work with prerelease versions
+> NOTE: `latest "regex"` is a [Go regular expression](https://pkg.go.dev/regexp/syntax) matched against version numbers, for example `'^1\.5\.'`. It only considers stable versions unless `--include-prerelease` is set.
 
 ### tfenvgo uninstall [version]
 
@@ -200,7 +200,7 @@ Uninstall a specific version of Terraform.
 * `latest "regex"` - Syntax to install the latest version matching the regex.
 
 > NOTE: because some symbols interpreted by shell as commands, use quotes (" or ') to specify regex.
-> NOTE: `latest "regex"` does not work with prerelease versions
+> NOTE: `latest "regex"` is a [Go regular expression](https://pkg.go.dev/regexp/syntax) matched against version numbers, for example `'^1\.5\.'`. It only considers stable versions unless `--include-prerelease` is set.
 
 **Available flags:**
 
@@ -239,7 +239,15 @@ Display the current Terraform version set by `tfenvgo`.
 
 ## .terraform-version file
 
-If you put a `.terraform-version` file in your project root, `tfenvgo` detects it and uses the version written in it. If the version is `latest` or `latest: "regex"`, the latest matching version will be selected.
+If you put a `.terraform-version` file in your project root, `tfenvgo` detects it and uses the version written in it. The first line that is not blank or a comment (`#`) must be one of:
+
+* `x.y.z`, optionally with a `v` prefix or a pre-release suffix such as `1.12.0-rc1`
+* `latest`
+* `latest:<regex>`, for example `latest:^1\.5\.`
+* `latest-allowed`
+* `min-required`
+
+Anything else is an error: `tfenvgo` does not fall back to the latest version.
 
 > **NOTE:** The `TFENVGO_TERRAFORM_VERSION` environment variable can be used to override the version specified by the `.terraform-version` file.
 
@@ -255,56 +263,17 @@ cd() {
 }
 ```
 
-## SemVer evaluation
+## Version constraints
 
-`tfenvgo` uses [SemVer package](https://github.com/Masterminds/semver) to parse, sort and evaluate constraints.
+`latest-allowed` and `min-required` read `required_version` from the `.tf` files in the current directory. It is evaluated with [hashicorp/go-version](https://github.com/hashicorp/go-version), the library Terraform uses, and only stable versions are considered.
 
-### Hyphen Range Comparisons
+| Constraint | Matches |
+|------------|---------|
+| `1.5.7` or `= 1.5.7` | exactly 1.5.7 |
+| `!= 1.5.7` | any version except 1.5.7 |
+| `>`, `>=`, `<`, `<=` | versions compared with the given one |
+| `~> 1.5` | `>= 1.5, < 2.0` |
+| `~> 1.5.0` | `>= 1.5.0, < 1.6.0` |
+| `>= 1.5, < 1.9` | all comma-separated conditions |
 
-There are multiple methods to handle ranges and the first is hyphens ranges. These look like:
-
-```sh
-1.2 - 1.4.5 which is equivalent to >= 1.2 <= 1.4.5
-2.3.4 - 4.5 which is equivalent to >= 2.3.4 <= 4.5
-```
-
->NOTE: 1.2-1.4.5 without whitespace is parsed completely differently; it's parsed as a single constraint 1.2.0 with prerelease 1.4.5.
-
-### Wildcards In Comparisons
-
-The x, X, and * characters can be used as a wildcard character. This works for all comparison operators. When used on the = operator it falls back to the patch level comparison (see tilde below). For example,
-
-```sh
-1.2.x is equivalent to >= 1.2.0, < 1.3.0
->= 1.2.x is equivalent to >= 1.2.0
-<= 2.x is equivalent to < 3
-* is equivalent to >= 0.0.0
-```
-
-### Tilde Range Comparisons (Patch)
-
-The tilde (~) comparison operator is for patch level ranges when a minor version is specified and major level changes when the minor number is missing. For example,
-
-```sh
-~1.2.3 is equivalent to >= 1.2.3, < 1.3.0
-~1 is equivalent to >= 1, < 2
-~2.3 is equivalent to >= 2.3, < 2.4
-~1.2.x is equivalent to >= 1.2.0, < 1.3.0
-~1.x is equivalent to >= 1, < 2
-```
-
-### Caret Range Comparisons (Major)
-
-The caret (^) comparison operator is for major level changes once a stable (1.0.0) release has occurred. Prior to a 1.0.0 release the minor versions acts as the API stability level. This is useful when comparisons of API versions as a major change is API breaking. For example,
-
-```sh
-^1.2.3 is equivalent to >= 1.2.3, < 2.0.0
-^1.2.x is equivalent to >= 1.2.0, < 2.0.0
-^2.3 is equivalent to >= 2.3, < 3
-^2.x is equivalent to >= 2.0.0, < 3
-^0.2.3 is equivalent to >=0.2.3 <0.3.0
-^0.2 is equivalent to >=0.2.0 <0.3.0
-^0.0.3 is equivalent to >=0.0.3 <0.0.4
-^0.0 is equivalent to >=0.0.0 <0.1.0
-^0 is equivalent to >=0.0.0 <1.0.0
-```
+See Terraform's [version constraint syntax](https://developer.hashicorp.com/terraform/language/expressions/version-constraints) for details.

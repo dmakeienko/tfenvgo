@@ -3,14 +3,28 @@ package cmd
 import (
 	"archive/zip"
 	"bytes"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
+
+const (
+	v100  = "1.0.0"
+	v150  = "1.5.0"
+	v157  = "1.5.7"
+	v1173 = "1.17.3"
+	v200  = "2.0.0"
+	vRC   = "1.12.0-rc1"
+)
+
+// Listed newest first, as on releases.hashicorp.com.
+var fakeReleases = []string{v200, v1173, vRC, v157, v150, v100}
 
 const (
 	missingVersion   = "9.9.9"
@@ -23,7 +37,7 @@ const (
 )
 
 // setup isolates a test from the real home directory, environment and network.
-// The fake release server only has version 1.0.0.
+// The fake release server has the versions in fakeReleases.
 func setup(t *testing.T) {
 	t.Helper()
 
@@ -41,7 +55,14 @@ func setup(t *testing.T) {
 	}
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/1.0.0/") {
+		if r.URL.Path == "/" {
+			for _, v := range fakeReleases {
+				fmt.Fprintf(w, "<a href=\"/terraform/%s/\">terraform_%s</a>\n", v, v)
+			}
+			return
+		}
+		requested, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+		if !slices.Contains(fakeReleases, requested) {
 			http.NotFound(w, r)
 			return
 		}
@@ -81,7 +102,7 @@ func run(args ...string) error {
 
 func TestFailedUseKeepsCurrentVersion(t *testing.T) {
 	setup(t)
-	if err := run(useCommand, "1.0.0"); err != nil {
+	if err := run(useCommand, v100); err != nil {
 		t.Fatalf("use 1.0.0: %v", err)
 	}
 
@@ -90,7 +111,7 @@ func TestFailedUseKeepsCurrentVersion(t *testing.T) {
 	}
 
 	current, err := getCurrentVersion(FlavorTerraform)
-	if err != nil || current != "1.0.0" {
+	if err != nil || current != v100 {
 		t.Errorf("current version = %q, %v; want 1.0.0", current, err)
 	}
 	if _, err := os.Stat(currentSymlinkPath(FlavorTerraform)); err != nil {
@@ -128,7 +149,7 @@ func TestCommandsReturnErrors(t *testing.T) {
 }
 
 func TestCommandsSucceedOnFreshInstall(t *testing.T) {
-	commands := [][]string{{"init"}, {"list"}, {flavorCommand}, {flavorCommand, "tofu"}, {installCommand, "1.0.0"}}
+	commands := [][]string{{"init"}, {"list"}, {flavorCommand}, {flavorCommand, "tofu"}, {installCommand, v100}}
 
 	for _, args := range commands {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {

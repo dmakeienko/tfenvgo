@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Masterminds/semver/v3"
+	"github.com/hashicorp/go-version"
 )
 
 func getEnv(envVar, defaultValue string) string {
@@ -90,162 +90,101 @@ func getTerraformVersionConstraint() (string, error) {
 	return requiredVersion, nil
 }
 
+// listVersions returns the installed ("local") or downloadable ("remote") versions.
+func listVersions(flv, target string, includePrerelease bool) ([]string, error) {
+	var versions []string
+	var err error
+	switch target {
+	case "local":
+		versions, err = getLocalVersions(flv, includePrerelease)
+	case "remote":
+		versions, err = getRemoteVersions(flv, includePrerelease)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to list %s versions: %w", flv, err)
+	}
+	if len(versions) == 0 {
+		return nil, fmt.Errorf("no %s versions found", flv)
+	}
+	return versions, nil
+}
+
+// getAllowedVersions returns the versions that satisfy required_version, oldest
+// first. It uses the same constraint library as Terraform, so that operators
+// such as ~> mean here what they mean to Terraform.
+func getAllowedVersions(flv, target string) ([]*version.Version, error) {
+	requiredVersion, err := getTerraformVersionConstraint()
+	if err != nil {
+		return nil, err
+	}
+	LogInfo("Found version constraint: %s", requiredVersion)
+	constraints, err := version.NewConstraint(requiredVersion)
+	if err != nil {
+		return nil, fmt.Errorf("invalid constraint: %w", err)
+	}
+
+	versions, err := listVersions(flv, target, false)
+	if err != nil {
+		return nil, err
+	}
+
+	var allowed []*version.Version
+	for _, versionStr := range versions {
+		v, err := version.NewVersion(versionStr)
+		if err != nil {
+			continue // Skip invalid versions
+		}
+		if constraints.Check(v) {
+			allowed = append(allowed, v)
+		}
+	}
+	if len(allowed) == 0 {
+		return nil, fmt.Errorf("no available versions satisfy the constraint %q", requiredVersion)
+	}
+
+	sort.Sort(version.Collection(allowed))
+	return allowed, nil
+}
+
+// getMinRequired returns the oldest version that satisfies required_version.
 func getMinRequired(flv, target string) (string, error) {
-	terraformVersionContraint, err := getTerraformVersionConstraint()
+	allowed, err := getAllowedVersions(flv, target)
 	if err != nil {
 		return "", err
 	}
-	LogInfo("Found version constraint: %s", terraformVersionContraint)
-	constraints, err := semver.NewConstraint(terraformVersionContraint)
+	return allowed[0].Original(), nil
+}
+
+// getLatestAllowed returns the newest version that satisfies required_version.
+func getLatestAllowed(flv, target string) (string, error) {
+	allowed, err := getAllowedVersions(flv, target)
 	if err != nil {
-		return "", fmt.Errorf("invalid constraint: %w", err)
+		return "", err
 	}
+	return allowed[len(allowed)-1].Original(), nil
+}
 
-	var versions []string
-	switch target {
-	case "local":
-		versions, err = getLocalVersions(flv, false)
-	case "remote":
-		versions, err = getRemoteVersions(flv, false)
-	}
+// getLatestMatching returns the newest version that matches the regex.
+func getLatestMatching(flv, target string, re *regexp.Regexp) (string, error) {
+	versions, err := listVersions(flv, target, PreReleaseVersionsIncluded)
 	if err != nil {
-		return "", fmt.Errorf("failed to list %s versions: %w", flv, err)
+		return "", err
 	}
 
-	if len(versions) == 0 {
-		return "", fmt.Errorf("no %s versions found", flv)
-	}
-
-	var validVersions []*semver.Version
+	var latest *version.Version
 	for _, versionStr := range versions {
-		version, err := semver.NewVersion(versionStr)
-		if err != nil {
-			continue // Skip invalid versions
+		v, err := version.NewVersion(versionStr)
+		if err != nil || !re.MatchString(versionStr) {
+			continue
 		}
-		if constraints.Check(version) {
-			validVersions = append(validVersions, version)
-		}
-	}
-
-	if len(validVersions) == 0 {
-		return "", fmt.Errorf("no available versions satisfy the constraint")
-	}
-
-	sort.Sort(semver.Collection(validVersions))
-
-	return validVersions[0].String(), nil // Return the smallest matching version
-}
-
-func getLatestAllowed(flv, target, constraint string) (string, error) {
-	var terraformVersionContraint string
-	if constraint == "" {
-		found, err := getTerraformVersionConstraint()
-		if err != nil {
-			return "", err
-		}
-		terraformVersionContraint = found
-	} else {
-		terraformVersionContraint = constraint
-	}
-	LogInfo("Found version constraint: %s", terraformVersionContraint)
-	constraints, err := semver.NewConstraint(terraformVersionContraint)
-	if err != nil {
-		return "", fmt.Errorf("invalid constraint: %w", err)
-	}
-
-	var versions []string
-	switch target {
-	case "local":
-		versions, err = getLocalVersions(flv, false)
-	case "remote":
-		versions, err = getRemoteVersions(flv, false)
-	}
-	if err != nil {
-		return "", fmt.Errorf("failed to list %s versions: %w", flv, err)
-	}
-
-	if len(versions) == 0 {
-		return "", fmt.Errorf("no %s versions found", flv)
-	}
-
-	var validVersions []*semver.Version
-	for _, versionStr := range versions {
-		version, err := semver.NewVersion(versionStr)
-		if err != nil {
-			continue // Skip invalid versions
-		}
-		if constraints.Check(version) {
-			validVersions = append(validVersions, version)
+		if latest == nil || v.GreaterThan(latest) {
+			latest = v
 		}
 	}
-
-	if len(validVersions) == 0 {
-		return "", fmt.Errorf("no available versions satisfy the constraint")
+	if latest == nil {
+		return "", fmt.Errorf("no %s version matches %q", flv, re)
 	}
-
-	sort.Sort(sort.Reverse(semver.Collection(validVersions))) // Even though getRemoteVersions() returns versions in desc order, sort it to ensure it
-
-	return validVersions[0].String(), nil // Return the highest matching version
-}
-
-func validateArg(arg string, allowedVersions map[string]bool) error {
-	if allowedVersions[arg] {
-		return nil
-	}
-
-	// Check if it's a valid Semver version
-	if _, err := semver.NewVersion(arg); err != nil {
-		validArgs := make([]string, 0, len(allowedVersions))
-		for k := range allowedVersions {
-			validArgs = append(validArgs, k)
-		}
-		sort.Strings(validArgs)
-		return fmt.Errorf("invalid version %q: allowed values are %s or a valid semver version: %w", arg, strings.Join(validArgs, ", "), err)
-	}
-	return nil
-}
-
-func readVersionFromFile() (string, error) {
-	// Get current directory
-	terraformVersionRegex := regexp.MustCompile(`^v?\d+\.\d+\.\d+$`)
-	cwd, err := os.Getwd()
-	if err != nil {
-		return "", fmt.Errorf("error getting current directory: %w", err)
-	}
-	path := filepath.Join(cwd, terraformVersionFilename)
-
-	// Open file for reading
-	// Ensure the path is inside current working directory
-	if !strings.HasPrefix(path, cwd) {
-		// defensive: construct with Join
-		path = filepath.Join(cwd, terraformVersionFilename)
-	}
-	// Path is validated above; safe to open.
-	file, err := os.Open(path) // #nosec G304 - path is constructed from cwd + known filename
-	if err != nil {
-		return "", fmt.Errorf("failed to open %s: %w", terraformVersionFilename, err)
-	}
-	defer func() {
-		if cerr := file.Close(); cerr != nil {
-			LogWarn("failed to close %s: %v", terraformVersionFilename, cerr)
-		}
-	}()
-
-	// Scan file line by line
-	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if matches := terraformVersionRegex.FindStringSubmatch(line); matches != nil {
-			terraformVersion := matches[0]
-			return terraformVersion, nil // Stop walking once we find the version, so it will be only first match
-		}
-	}
-
-	if err := scanner.Err(); err != nil {
-		return "", fmt.Errorf("error scanning %s: %w", terraformVersionFilename, err)
-	}
-
-	return "", fmt.Errorf("no valid version found in %s", terraformVersionFilename)
+	return latest.Original(), nil
 }
 
 // getCurrentVersion reads the symlink for the given flavor and returns the active version string.

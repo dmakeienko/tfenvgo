@@ -22,11 +22,9 @@ THE SOFTWARE.
 package cmd
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 
 	"github.com/spf13/cobra"
 )
@@ -51,47 +49,34 @@ var uninstallCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		flv := resolveFlavor(flavorFlag)
 
-		var version string
-		var versionRegex *regexp.Regexp
+		// uninstall never reads .terraform-version, so it cannot remove the
+		// version a project depends on by accident.
 		if len(args) == 0 {
-			version = getEnv(versionEnvKey, getEnv(terraformVersionEnvKey, latestArg))
-			if version == "" {
-				version = latestArg
+			value := getEnv(versionEnvKey, getEnv(terraformVersionEnvKey, latestArg))
+			if value == "" {
+				value = latestArg
 			}
-		} else if len(args) == 1 {
-			version = args[0]
-		} else if len(args) == 2 && args[0] == latestArg {
-			version = args[0]
-			re, err := regexp.Compile(args[1])
-			if err != nil {
-				return fmt.Errorf("invalid regex: %w", err)
-			}
-			versionRegex = re
+			args = []string{value}
 		}
-
-		allowedVersions := map[string]bool{
-			latestArg: true,
-		}
-
-		if err := validateArg(version, allowedVersions); err != nil {
+		spec, err := requestedSpec(args)
+		if err != nil {
 			return err
 		}
 
-		if version == latestArg && versionRegex == nil {
-			versions, err := getLocalVersions(flv, PreReleaseVersionsIncluded)
-			if err != nil {
-				return fmt.Errorf("failed to get latest version: %w", err)
+		version := spec.version
+		switch {
+		case spec.regex != nil:
+			version, err = getLatestMatching(flv, "local", spec.regex)
+		case spec.version == latestArg:
+			var versions []string
+			if versions, err = listVersions(flv, "local", PreReleaseVersionsIncluded); err == nil {
+				version = versions[0]
 			}
-			if len(versions) == 0 {
-				return errors.New("no local versions found")
-			}
-			version = versions[0]
-		} else if version == latestArg && versionRegex != nil {
-			latestRegexVersion, err := getLatestAllowed(flv, "local", versionRegex.String())
-			if err != nil {
-				return fmt.Errorf("failed to get latest regex version: %w", err)
-			}
-			version = latestRegexVersion
+		case spec.version == latestAllowedArg, spec.version == minRequiredArg:
+			err = fmt.Errorf("uninstall does not support %s", spec.version)
+		}
+		if err != nil {
+			return err
 		}
 		return uninstallBinary(flv, version)
 	},

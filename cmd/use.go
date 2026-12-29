@@ -27,7 +27,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 
 	"github.com/spf13/cobra"
 )
@@ -87,63 +86,13 @@ var useCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		flv := resolveFlavor(flavorFlag)
 
-		var version string
-		var versionRegex *regexp.Regexp
-		versionFromFile, _ := readVersionFromFile()
-		if len(args) == 0 {
-			version = getEnv(versionEnvKey, getEnv(terraformVersionEnvKey, versionFromFile))
-			if version == "" {
-				version = latestArg
-			}
-		} else if len(args) == 1 {
-			version = args[0]
-		} else if len(args) == 2 && args[0] == latestArg {
-			version = args[0]
-			re, err := regexp.Compile(args[1])
-			if err != nil {
-				return fmt.Errorf("invalid regex: %w", err)
-			}
-			versionRegex = re
-		}
-
-		allowedVersions := map[string]bool{
-			latestArg:        true,
-			latestAllowedArg: true,
-			minRequiredArg:   true,
-		}
-
-		if err := validateArg(version, allowedVersions); err != nil {
+		spec, err := requestedSpec(args)
+		if err != nil {
 			return err
 		}
-
-		switch {
-		case (version == latestArg && versionRegex == nil):
-			versions, err := getRemoteVersions(flv, PreReleaseVersionsIncluded)
-			if err != nil {
-				return fmt.Errorf("failed to get latest version: %w", err)
-			}
-			if len(versions) == 0 {
-				return errors.New("no remote versions available")
-			}
-			version = versions[0]
-		case (version == minRequiredArg):
-			minRequiredVersion, err := getMinRequired(flv, "remote")
-			if err != nil {
-				return fmt.Errorf("failed to use minimum required version: %w", err)
-			}
-			version = minRequiredVersion
-		case (version == latestAllowedArg):
-			latestAllowedVersion, err := getLatestAllowed(flv, "remote", "")
-			if err != nil {
-				return fmt.Errorf("failed to use latest allowed version: %w", err)
-			}
-			version = latestAllowedVersion
-		case (version == latestArg && versionRegex != nil):
-			latestRegexVersion, err := getLatestAllowed(flv, "remote", versionRegex.String())
-			if err != nil {
-				return fmt.Errorf("failed to get latest regex version: %w", err)
-			}
-			version = latestRegexVersion
+		version, err := resolveRemoteVersion(flv, spec)
+		if err != nil {
+			return err
 		}
 		return useVersion(flv, version)
 	},
