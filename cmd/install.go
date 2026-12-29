@@ -24,7 +24,9 @@ package cmd
 import (
 	"archive/zip"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -183,18 +185,10 @@ func unarchiveZip(archivePath, flv, version string) error {
 	return nil
 }
 
-func downloadBinary(flv, version string) error {
+func downloadBinary(flv, version string, skipVerify bool) error {
 	osType := getEnv(osTypeEnvKey, defaultOSType)
 	arch := getEnv(archEnvKey, defaultArch)
-
-	var downloadURL string
-	switch flv {
-	case FlavorTofu:
-		downloadURL = tofuDownloadBase + "/v" + version + "/tofu_" + version + "_" + osType + "_" + arch + ".zip"
-	default:
-		downloadURL = terraformReleasesURL + "/" + version + "/terraform_" + version + "_" + osType + "_" + arch + ".zip"
-	}
-	LogInfo("Downloading %s", downloadURL)
+	files := releaseFilesFor(flv, version, osType, arch)
 
 	timeout := downloadTimeout()
 
@@ -212,25 +206,28 @@ func downloadBinary(flv, version string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, "GET", downloadURL, nil)
-	if err != nil {
-		return fmt.Errorf("failed to create request: %w", err)
+	// Get the trusted checksum first, so that a release which cannot be
+	// verified is not downloaded at all.
+	var checksum string
+	if skipVerify {
+		LogWarn("Skipping verification of %s v%s", flv, version)
+	} else {
+		var err error
+		checksum, err = trustedChecksum(ctx, client, files, trustedKeys[flv])
+		if errors.Is(err, errNotListed) {
+			return fmt.Errorf("no build is published for %s_%s: %w", osType, arch, err)
+		}
+		if err != nil {
+			return fmt.Errorf("cannot verify the download: %w", err)
+		}
 	}
 
-	// Set User-Agent header
-	req.Header.Set("User-Agent", "tfenvgo/"+Version)
-
-	// Get the data
-	// #nosec G704 - URL is constructed from hardcoded base URLs and version
-	resp, err := client.Do(req)
+	LogInfo("Downloading %s", files.archiveURL)
+	resp, err := httpGet(ctx, client, files.archiveURL)
 	if err != nil {
-		return fmt.Errorf("failed to download: %w", err)
+		return err
 	}
 	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("failed to download file: %s", resp.Status)
-	}
 
 	// Create a secure temp file
 	tempDir := os.TempDir()
@@ -239,37 +236,41 @@ func downloadBinary(flv, version string) error {
 		return fmt.Errorf("failed to create temp file: %w", err)
 	}
 	tmpFilePath := tmpFile.Name()
-	// ensure file is closed and removed on errors
+	// ensure file is closed and removed, also on errors
 	defer func() {
 		_ = tmpFile.Close()
+		LogInfo("Removing %s", tmpFilePath)
+		// #nosec G703 - tmpFilePath is from os.CreateTemp(), safe temporary path
+		if err := os.Remove(tmpFilePath); err != nil {
+			LogWarn("Warning: failed to remove temp file: %s", err.Error())
+		}
 	}()
 	LogInfo("Downloaded file to %s", tmpFilePath)
 
 	// Write the body to file with size limit to prevent zip bombs
 	const maxFileSize = 500 * 1024 * 1024 // 500MB limit
 	// Write with size cap
-	_, err = io.CopyN(tmpFile, resp.Body, maxFileSize)
+	hasher := sha256.New()
+	_, err = io.CopyN(io.MultiWriter(tmpFile, hasher), resp.Body, maxFileSize)
 	if err != nil && err != io.EOF {
-		// #nosec G703 - tmpFilePath is from os.CreateTemp(), safe temporary path
-		_ = os.Remove(tmpFilePath)
 		return fmt.Errorf("failed to write file: %w", err)
+	}
+
+	if !skipVerify {
+		if actual := hex.EncodeToString(hasher.Sum(nil)); !strings.EqualFold(actual, checksum) {
+			return fmt.Errorf("verification failed: checksum of %s is %s, expected %s", files.archiveName, actual, checksum)
+		}
+		LogInfo("Verified signature and checksum of %s", files.archiveName)
 	}
 
 	err = unarchiveZip(tmpFilePath, flv, version)
 	if err != nil {
 		return fmt.Errorf("failed to unarchive: %w", err)
 	}
-
-	LogInfo("Removing %s", tmpFilePath)
-	// #nosec G703 - tmpFilePath is from os.CreateTemp(), safe temporary path
-	if err := os.Remove(tmpFilePath); err != nil {
-		LogWarn("Warning: failed to remove temp file: %s", err.Error())
-	}
-	LogInfo("%s removed", tmpFilePath)
 	return nil
 }
 
-func installBinary(flv, version string) error {
+func installBinary(flv, version string, skipVerify bool) error {
 	_, err := os.Stat(installedBinaryPath(flv, version))
 	if err == nil {
 		LogWarn("%s v%s is already installed.", flv, version)
@@ -278,7 +279,7 @@ func installBinary(flv, version string) error {
 	if !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("failed to check %s v%s: %w", flv, version, err)
 	}
-	if err := downloadBinary(flv, version); err != nil {
+	if err := downloadBinary(flv, version, skipVerify); err != nil {
 		return fmt.Errorf("failed to install %s v%s: %w", flv, version, err)
 	}
 	LogInfo("%s v%s has been installed", flv, version)
@@ -293,6 +294,10 @@ var installCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		flv := resolveFlavor(flavorFlag)
 
+		skipVerify, err := skipVerification(cmd)
+		if err != nil {
+			return err
+		}
 		spec, err := requestedSpec(args)
 		if err != nil {
 			return err
@@ -301,11 +306,12 @@ var installCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return installBinary(flv, version)
+		return installBinary(flv, version, skipVerify)
 	},
 }
 
 func init() {
 	rootCmd.AddCommand(installCmd)
 	installCmd.Flags().BoolVarP(&PreReleaseVersionsIncluded, "include-prerelease", "", false, "Include pre-release versions")
+	addSkipVerifyFlag(installCmd)
 }
