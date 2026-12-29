@@ -48,6 +48,10 @@ const (
 
 var errNotFound = errors.New("404 Not Found")
 
+// errNotListed means the signed checksum file does not mention the archive, so
+// the publisher has no such build.
+var errNotListed = errors.New("not listed in the release's checksums")
+
 // releaseFiles says where to find one build of one version.
 type releaseFiles struct {
 	archiveName  string
@@ -158,7 +162,7 @@ func trustedChecksum(ctx context.Context, client *http.Client, files releaseFile
 	if err := scanner.Err(); err != nil {
 		return "", fmt.Errorf("failed to read %s: %w", files.checksumsURL, err)
 	}
-	return "", fmt.Errorf("%s has no checksum for %s", files.checksumsURL, files.archiveName)
+	return "", fmt.Errorf("%s is %w (%s)", files.archiveName, errNotListed, files.checksumsURL)
 }
 
 func addSkipVerifyFlag(cmd *cobra.Command) {

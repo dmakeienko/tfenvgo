@@ -103,7 +103,7 @@ func TestInstallRejectsUnverifiedDownload(t *testing.T) {
 		{"no signature", only(".sig", missing), "--skip-verify"},
 		{"archive not listed", func(s *releaseServer) {
 			s.checksums = func(sums string) string { return strings.ReplaceAll(sums, ".zip", ".tar.gz") }
-		}, "has no checksum for"},
+		}, "no build is published for "},
 		{"oversized checksums", only("SHA256SUMS", func([]byte) []byte {
 			return make([]byte, maxChecksumsSize+1)
 		}), "larger than"},

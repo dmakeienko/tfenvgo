@@ -214,6 +214,9 @@ func downloadBinary(flv, version string, skipVerify bool) error {
 	} else {
 		var err error
 		checksum, err = trustedChecksum(ctx, client, files, trustedKeys[flv])
+		if errors.Is(err, errNotListed) {
+			return fmt.Errorf("no build is published for %s_%s: %w", osType, arch, err)
+		}
 		if err != nil {
 			return fmt.Errorf("cannot verify the download: %w", err)
 		}
